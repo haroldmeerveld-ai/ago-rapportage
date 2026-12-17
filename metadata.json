@@ -1,6 +1,6 @@
 {
-  "name": " AgoRapBot_v5_werkt_goedgekeurd versie  17 feb",
-  "description": "Een minimalistische 6-staps wizard voor het genereren van professionele rapportages voor ago natura. \n\nzonder opname knop nog",
+  "name": "Ago Natura rapportagebot",
+  "description": "Chatbot die behandelaren helpt een feitelijke dagrapportage voor ZILLIS te maken, vrij of begeleid, typend of insprekend.",
   "requestFramePermissions": [
     "microphone"
   ]
