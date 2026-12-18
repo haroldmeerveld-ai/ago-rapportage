@@ -33,7 +33,7 @@ const Rapport: React.FC<{ tekst: string }> = ({ tekst }) => (
     {tekst.split('\n').map((regel, i) => {
       const r = regel.trim();
       if (!r) return <div key={i} className="h-3" />;
-      if (/^(ALGEMEEN|DOELEN|INCIDENTEN)$/.test(r))
+      if (/^(ALGEMEEN|DOELEN|NATUUR|INCIDENTEN)$/.test(r))
         return <p key={i} className="font-bold uppercase tracking-widest text-xs text-ago-green border-b border-ago-green/10 pb-1 mt-2 mb-2">{r}</p>;
       if (/^DOEL \d+:/.test(r)) return <p key={i} className="font-semibold text-stone-800 mt-1">{r}</p>;
       return <p key={i} className={r.startsWith('- ') ? 'pl-3' : ''}>{r}</p>;
