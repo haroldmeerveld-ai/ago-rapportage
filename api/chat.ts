@@ -261,6 +261,7 @@ const RESPONSE_SCHEMA = {
     tekst: { type: 'STRING' },
   },
   required: ['soort', 'tekst'],
+  propertyOrdering: ['soort', 'tekst'],
 };
 
 function naarGeminiInhoud(verzoek: ChatVerzoek) {
@@ -302,45 +303,68 @@ function naarGeminiInhoud(verzoek: ChatVerzoek) {
   return samengevoegd;
 }
 
-export async function verwerkChat(verzoek: ChatVerzoek, apiKey: string): Promise<ChatAntwoord> {
-  const model = process.env.GEMINI_MODEL || 'gemini-3-flash-preview';
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
-  const body = {
+function geminiBody(verzoek: ChatVerzoek, metThinking: boolean) {
+  const generationConfig: Record<string, unknown> = {
+    temperature: 0.2,
+    responseMimeType: 'application/json',
+    responseSchema: RESPONSE_SCHEMA,
+  };
+  // Gemini 3 denkt standaard lang na ("high"). Voor korte vragen is dat veel te traag.
+  if (metThinking) generationConfig.thinkingConfig = { thinkingLevel: process.env.GEMINI_THINKING || 'minimal' };
+  return {
     systemInstruction: { parts: [{ text: SYSTEEMPROMPT }] },
     contents: naarGeminiInhoud(verzoek),
-    generationConfig: {
-      temperature: 0.2,
-      responseMimeType: 'application/json',
-      responseSchema: RESPONSE_SCHEMA,
-    },
+    generationConfig,
   };
+}
 
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
-    body: JSON.stringify(body),
-  });
-
-  if (!res.ok) {
+// Start een gestreamd antwoord bij Gemini. Valt terug zonder thinkingConfig als het model die niet kent.
+async function startGeminiStream(verzoek: ChatVerzoek, apiKey: string): Promise<Response> {
+  const model = process.env.GEMINI_MODEL || 'gemini-3-flash-preview';
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?alt=sse`;
+  const vraag = (metThinking: boolean) =>
+    fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+      body: JSON.stringify(geminiBody(verzoek, metThinking)),
+    });
+  let res = await vraag(true);
+  if (res.status === 400) {
     const detail = await res.text();
+    if (/thinking/i.test(detail)) res = await vraag(false);
+    else throw new Error(`Gemini gaf status 400: ${detail.slice(0, 300)}`);
+  }
+  if (!res.ok || !res.body) {
+    const detail = await res.text().catch(() => '');
     throw new Error(`Gemini gaf status ${res.status}: ${detail.slice(0, 300)}`);
   }
+  return res;
+}
 
-  const data: any = await res.json();
-  const ruw: string = (data?.candidates?.[0]?.content?.parts || [])
-    .map((p: any) => p.text || '')
-    .join('');
-
-  try {
-    const json = JSON.parse(ruw);
-    const soort: Soort = json.soort === 'rapportage' ? 'rapportage' : 'vraag';
-    const tekst = String(json.tekst || '').replace(/\*\*/g, '').trim();
-    if (!tekst) throw new Error('leeg');
-    return { soort, tekst };
-  } catch {
-    throw new Error('Het antwoord van het taalmodel kon niet worden gelezen.');
+// Leest de SSE-stroom van Gemini en geeft de tekststukjes (zonder gedachten) door.
+async function* tekstStukjes(res: Response): AsyncGenerator<string> {
+  const reader = res.body!.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    let einde;
+    while ((einde = buffer.indexOf('\n')) >= 0) {
+      const regel = buffer.slice(0, einde).trim();
+      buffer = buffer.slice(einde + 1);
+      if (!regel.startsWith('data:')) continue;
+      try {
+        const data = JSON.parse(regel.slice(5));
+        for (const part of data?.candidates?.[0]?.content?.parts || []) {
+          if (part.text && !part.thought) yield part.text;
+        }
+      } catch { /* onvolledige regel overslaan */ }
+    }
   }
 }
+
 
 function controleer(body: any): ChatVerzoek | null {
   if (!body || (body.modus !== 'vrij' && body.modus !== 'begeleid')) return null;
@@ -353,6 +377,7 @@ function controleer(body: any): ChatVerzoek | null {
 }
 
 // Vercel-handler (Node-runtime). Ook gebruikt door de Vite-dev-server.
+// Streamt de ruwe JSON van het model als platte tekst, zodat de vraag direct verschijnt.
 export default async function handler(req: any, res: any) {
   if (req.method !== 'POST') {
     res.status(405).json({ error: 'Gebruik POST' });
@@ -363,17 +388,33 @@ export default async function handler(req: any, res: any) {
     res.status(500).json({ error: 'GEMINI_API_KEY ontbreekt op de server.' });
     return;
   }
-  const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : req.body;
+  let body: any = req.body;
+  if (typeof body === 'string') {
+    try { body = JSON.parse(body || '{}'); } catch { body = null; }
+  }
   const verzoek = controleer(body);
   if (!verzoek) {
     res.status(400).json({ error: 'Ongeldig verzoek.' });
     return;
   }
+
+  let gemini: Response;
   try {
-    const antwoord = await verwerkChat(verzoek, apiKey);
-    res.status(200).json(antwoord);
-  } catch (e: any) {
+    gemini = await startGeminiStream(verzoek, apiKey);
+  } catch (e) {
     console.error(e);
     res.status(502).json({ error: 'De assistent kon nu niet antwoorden. Probeer het opnieuw.' });
+    return;
   }
+
+  res.statusCode = 200;
+  res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('X-Accel-Buffering', 'no');
+  try {
+    for await (const stukje of tekstStukjes(gemini)) res.write(stukje);
+  } catch (e) {
+    console.error(e);
+  }
+  res.end();
 }

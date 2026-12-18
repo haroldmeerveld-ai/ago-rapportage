@@ -15,6 +15,7 @@ De instructies voor de bot staan bovenaan in `api/chat.ts` (`SYSTEEMPROMPT`). Pa
 |---|---|---|
 | `GEMINI_API_KEY` | ja | Sleutel voor de Gemini API. Blijft op de server. |
 | `GEMINI_MODEL` | nee | Standaard `gemini-3-flash-preview`. |
+| `GEMINI_THINKING` | nee | Hoe lang het model nadenkt: `minimal` (standaard, snelst), `low`, `medium` of `high`. |
 
 Op Vercel zet je deze onder Project Settings → Environment Variables.
 

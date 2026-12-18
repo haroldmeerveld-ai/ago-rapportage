@@ -11,6 +11,23 @@ const OPENING: Record<Modus, string> = {
 const SpraakHerkenning: any =
   typeof window !== 'undefined' ? (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition : null;
 
+// Haalt uit half binnengekomen JSON alvast soort en tekst, zodat die zichtbaar zijn.
+const deelAntwoord = (ruw: string): ChatAntwoord | null => {
+  const t = ruw.match(/"tekst"\s*:\s*"((?:[^"\\]|\\.)*)/);
+  if (!t) return null;
+  let tekst = t[1].replace(/\\$/, '');
+  try { tekst = JSON.parse(`"${tekst}"`); } catch { tekst = tekst.replace(/\\n/g, '\n').replace(/\\"/g, '"'); }
+  const soort = /"soort"\s*:\s*"rapportage"/.test(ruw) ? 'rapportage' : 'vraag';
+  return { soort, tekst: tekst.replace(/\*\*/g, '') };
+};
+
+const leesAntwoord = (ruw: string): ChatAntwoord => {
+  const json = JSON.parse(ruw);
+  const tekst = String(json.tekst || '').replace(/\*\*/g, '').trim();
+  if (!tekst) throw new Error('Leeg antwoord');
+  return { soort: json.soort === 'rapportage' ? 'rapportage' : 'vraag', tekst };
+};
+
 const Rapport: React.FC<{ tekst: string }> = ({ tekst }) => (
   <div className="space-y-1 text-stone-700 leading-relaxed">
     {tekst.split('\n').map((regel, i) => {
@@ -32,6 +49,7 @@ const App: React.FC = () => {
   const [fout, setFout] = useState<string | null>(null);
   const [gekopieerd, setGekopieerd] = useState(false);
   const [neemtOp, setNeemtOp] = useState(false);
+  const [lopend, setLopend] = useState<ChatAntwoord | null>(null);
 
   const herkenningRef = useRef<any>(null);
   const basisTekstRef = useRef('');
@@ -42,7 +60,7 @@ const App: React.FC = () => {
 
   useEffect(() => {
     eindeRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
-  }, [berichten, bezig]);
+  }, [berichten, bezig, lopend]);
 
   useEffect(() => () => herkenningRef.current?.abort(), []);
 
@@ -93,15 +111,34 @@ const App: React.FC = () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ modus, berichten: nieuweBerichten, afronden }),
       });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || 'Er ging iets mis.');
-      const antwoord = data as ChatAntwoord;
+      if (!res.ok || !res.body) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.error || 'Er ging iets mis.');
+      }
+      // Lees het antwoord terwijl het binnenkomt en toon de tekst meteen.
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let ruw = '';
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        ruw += decoder.decode(value, { stream: true });
+        const deel = deelAntwoord(ruw);
+        if (deel) setLopend(deel);
+      }
+      let antwoord: ChatAntwoord;
+      try {
+        antwoord = leesAntwoord(ruw);
+      } catch {
+        throw new Error('De assistent kon nu niet antwoorden. Probeer het opnieuw.');
+      }
       setBerichten([...nieuweBerichten, { rol: 'assistent', soort: antwoord.soort, tekst: antwoord.tekst }]);
       setGekopieerd(false);
     } catch (e: any) {
       setFout(e.message || 'Er ging iets mis.');
     } finally {
       setBezig(false);
+      setLopend(null);
       setTimeout(() => invoerRef.current?.focus(), 50);
     }
   };
@@ -197,7 +234,17 @@ const App: React.FC = () => {
             </div>
           )
         )}
-        {bezig && (
+        {bezig && lopend && (lopend.soort === 'rapportage' ? (
+          <div className="bg-[#fcfcfc] p-6 sm:p-8 rounded-[28px] border border-ago-green/30 shadow-inner">
+            <span className="block text-[10px] font-bold uppercase tracking-[0.2em] text-stone-400 mb-3">Rapportage wordt geschreven...</span>
+            <Rapport tekst={lopend.tekst} />
+          </div>
+        ) : (
+          <div className="flex justify-start">
+            <div className="max-w-[85%] bg-stone-100 text-stone-800 rounded-3xl rounded-bl-md px-5 py-3 whitespace-pre-wrap">{lopend.tekst}</div>
+          </div>
+        ))}
+        {bezig && !lopend && (
           <div className="flex justify-start">
             <div className="bg-stone-100 text-stone-400 rounded-3xl rounded-bl-md px-5 py-3 text-sm italic">Even denken...</div>
           </div>

@@ -13,13 +13,13 @@ const lokaleApi = (): Plugin => ({
       req.on('end', async () => {
         let body: unknown = {};
         try { body = JSON.parse(ruw || '{}'); } catch { /* leeg laten */ }
-        const antwoord = {
+        const antwoord = Object.assign(res, {
           status(code: number) { res.statusCode = code; return antwoord; },
           json(data: unknown) {
             res.setHeader('Content-Type', 'application/json');
             res.end(JSON.stringify(data));
           },
-        };
+        });
         await chatHandler({ method: req.method, body }, antwoord);
       });
     });
