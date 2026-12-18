@@ -3,8 +3,8 @@ import { Layout } from './components/Layout';
 import type { Bericht, ChatAntwoord, Modus } from './api/chat';
 
 const OPENING: Record<Modus, string> = {
-  vrij: 'Vertel of typ hoe de dag verliep. Begin met de initialen van het kind en van jezelf.',
-  begeleid: 'Wat zijn de initialen van het kind en van jou?',
+  vrij: 'Vertel of typ hoe de dag verliep. Begin met de initiaal van het kind.',
+  begeleid: 'Wat is de initiaal van het kind?',
 };
 
 // Spraakherkenning (Chrome, Edge, Safari)
