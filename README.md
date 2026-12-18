@@ -4,7 +4,7 @@ Een chatbot die behandelaren helpt een korte, feitelijke dagrapportage te maken 
 
 - **Vrij rapporteren**: de behandelaar vertelt zelf, de bot vraagt alleen door waar nodig.
 - **Begeleid rapporteren**: de bot stelt korte vragen, één tegelijk.
-- Typen of inspreken (spraakherkenning van de browser, Nederlands).
+- Typen of inspreken. Inspreken wordt opgenomen in de browser en op de server uitgeschreven door Gemini (`api/transcribe.ts`), ook op iPhone.
 - Na de rapportage kun je correcties geven; de bot past alleen aan wat je vraagt.
 
 De instructies voor de bot staan bovenaan in `api/chat.ts` (`SYSTEEMPROMPT`). Pas ze daar aan.

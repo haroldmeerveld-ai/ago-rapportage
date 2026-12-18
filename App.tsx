@@ -8,12 +8,22 @@ const OPENING: Record<Modus, string> = {
   begeleid: 'Wat is de initiaal van het kind?',
 };
 
-// Spraakherkenning (Chrome, Edge, Safari)
-const SpraakHerkenning: any =
-  typeof window !== 'undefined' ? (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition : null;
-const IS_IOS =
-  typeof navigator !== 'undefined' &&
-  (/iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1));
+// Inspreken: de browser neemt geluid op, de server schrijft het uit met Gemini.
+// Dat werkt op iPhone net zo goed als op de computer (Safari's eigen spraakherkenning is onbetrouwbaar).
+const KAN_OPNEMEN =
+  typeof window !== 'undefined' &&
+  typeof (window as any).MediaRecorder !== 'undefined' &&
+  !!navigator.mediaDevices?.getUserMedia;
+
+const kiesGeluidsformaat = (): string => {
+  const MR = (window as any).MediaRecorder;
+  for (const t of ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus']) {
+    if (MR.isTypeSupported?.(t)) return t;
+  }
+  return '';
+};
+
+const MAX_OPNAME_SEC = 300;
 
 // Haalt uit half binnengekomen JSON alvast soort en tekst, zodat die zichtbaar zijn.
 const deelAntwoord = (ruw: string): ChatAntwoord | null => {
@@ -61,6 +71,8 @@ const App: React.FC = () => {
   const [gekopieerd, setGekopieerd] = useState(false);
   const [neemtOp, setNeemtOp] = useState(false);
   const [spraakMelding, setSpraakMelding] = useState<string | null>(null);
+  const [uitschrijven, setUitschrijven] = useState(false);
+  const [seconden, setSeconden] = useState(0);
   const [lopend, setLopend] = useState<ChatAntwoord | null>(null);
   const [wachtLang, setWachtLang] = useState(false);
   // Elke keer dat de app opent (en bij iedere nieuwe rapportage) een ander natuurvoorbeeld.
@@ -72,8 +84,11 @@ const App: React.FC = () => {
     return () => clearTimeout(t);
   }, [bezig]);
 
-  const herkenningRef = useRef<any>(null);
-  const basisTekstRef = useRef('');
+  const recorderRef = useRef<any>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const opnameIdRef = useRef(0);
+  const klokRef = useRef<number | undefined>(undefined);
+  const invoegPlekRef = useRef(0);
   const eindeRef = useRef<HTMLDivElement>(null);
   const invoerRef = useRef<HTMLTextAreaElement>(null);
 
@@ -83,7 +98,7 @@ const App: React.FC = () => {
     eindeRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
   }, [berichten, bezig, lopend]);
 
-  useEffect(() => () => { wilOpnemenRef.current = false; ruimOp(herkenningRef.current, false); }, []);
+  useEffect(() => () => breekOpnameAf(), []);
 
   const start = (m: Modus) => {
     setModus(m);
@@ -91,129 +106,120 @@ const App: React.FC = () => {
     setTimeout(() => invoerRef.current?.focus(), 50);
   };
 
-  // Spraak en typen lopen door elkaar: getypte tekst blijft staan, nieuwe spraak komt erachter.
-  const wilOpnemenRef = useRef(false);
+  // Typen kan altijd. Ingesproken tekst komt na het stoppen achter wat er al in het veld staat.
   const tekstRef = useRef('');
-  const verwerktRef = useRef(0);
-  const aantalRef = useRef(0);
-
   const zetTekst = (t: string) => { tekstRef.current = t; setInvoer(t); };
+  const typ = (t: string) => zetTekst(t);
 
-  // Ruimt een opname volledig op. Losgekoppelde handlers zorgen dat een late uitslag
-  // van een oude opname (iOS Safari doet dat) nooit meer in het invoerveld komt.
-  const ruimOp = (h: any, netjes: boolean) => {
-    if (!h) return;
-    if (!netjes) {
-      h.onresult = null; h.onend = null; h.onerror = null;
-      try { h.abort(); } catch { /* al gestopt */ }
-    } else {
-      try { h.stop(); } catch { /* al gestopt */ }
-    }
-  };
-
-  const hoordeIetsRef = useRef(false);
-  const stilteTimerRef = useRef<number | undefined>(undefined);
-
-  const opnameKlaar = () => {
-    window.clearTimeout(stilteTimerRef.current);
-    herkenningRef.current = null;
-    wilOpnemenRef.current = false;
+  const sluitMicrofoon = () => {
+    window.clearInterval(klokRef.current);
+    streamRef.current?.getTracks().forEach((t) => t.stop());
+    streamRef.current = null;
+    recorderRef.current = null;
     setNeemtOp(false);
   };
 
-  // Knop "Stop opname": laat de laatste woorden nog binnenkomen.
-  const stopOpname = () => {
-    wilOpnemenRef.current = false;
-    const h = herkenningRef.current;
-    if (!h) { opnameKlaar(); return; }
-    ruimOp(h, true);
-    // Valt onend weg (gebeurt op iOS), dan toch na korte tijd afsluiten.
-    window.setTimeout(() => { if (herkenningRef.current === h) { ruimOp(h, false); opnameKlaar(); } }, 1500);
-    setNeemtOp(false);
-  };
-
-  // Bij versturen of opnieuw beginnen: direct en volledig afbreken.
+  // Bij versturen of opnieuw beginnen: opname weggooien, niets meer uitschrijven.
   const breekOpnameAf = () => {
-    wilOpnemenRef.current = false;
-    ruimOp(herkenningRef.current, false);
-    opnameKlaar();
+    opnameIdRef.current++;
+    const r = recorderRef.current;
+    if (r && r.state !== 'inactive') { try { r.stop(); } catch { /* al gestopt */ } }
+    sluitMicrofoon();
+    setUitschrijven(false);
   };
 
-  const startSessie = () => {
-    const h = new SpraakHerkenning();
-    h.lang = 'nl-NL';
-    // iOS Safari geeft bij doorlopend luisteren dubbele of oude tekst terug; daar per zin luisteren.
-    h.continuous = !IS_IOS;
-    h.interimResults = true;
-    basisTekstRef.current = tekstRef.current.trim();
-    verwerktRef.current = 0;
-    aantalRef.current = 0;
-    h.onresult = (e: any) => {
-      if (herkenningRef.current !== h) return;
-      aantalRef.current = e.results.length;
-      let gesproken = '';
-      for (let i = verwerktRef.current; i < e.results.length; i++) gesproken += e.results[i][0].transcript;
-      if (gesproken.trim()) { hoordeIetsRef.current = true; setSpraakMelding(null); }
-      zetTekst([basisTekstRef.current, gesproken.trim()].filter(Boolean).join(' '));
-    };
-    h.onend = () => {
-      if (herkenningRef.current !== h) return;
-      // Stopt na een stilte; blijf luisteren tot de gebruiker zelf stopt.
-      if (wilOpnemenRef.current) {
-        try { startSessie(); return; } catch { /* valt door naar stoppen */ }
-      }
-      const niets = !hoordeIetsRef.current;
-      opnameKlaar();
-      if (niets) setSpraakMelding('Ik hoorde niets. Tik nog een keer op Inspreken, of typ je antwoord.');
-    };
-    h.onerror = (e: any) => {
-      if (herkenningRef.current !== h) return;
-      if (e?.error === 'no-speech' || e?.error === 'aborted') return;
-      ruimOp(h, false);
-      opnameKlaar();
-      setSpraakMelding(
-        e?.error === 'not-allowed' || e?.error === 'service-not-allowed'
-          ? 'Inspreken mag niet van de telefoon of browser. Sta de microfoon toe, of typ je antwoord.'
-          : 'Inspreken lukte niet. Tik nog een keer op Inspreken, of typ je antwoord.',
-      );
-    };
-    herkenningRef.current = h;
-    h.start();
-  };
-
-  const startOpname = () => {
-    if (!SpraakHerkenning) return;
-    // Altijd met een schone, nieuwe herkenner beginnen.
-    breekOpnameAf();
-    setSpraakMelding(null);
-    hoordeIetsRef.current = false;
-    wilOpnemenRef.current = true;
-    setNeemtOp(true);
-    try {
-      startSessie();
-    } catch {
-      breekOpnameAf();
-      setSpraakMelding('Inspreken lukte niet. Tik nog een keer op Inspreken, of typ je antwoord.');
+  const schrijfUit = async (blob: Blob, id: number) => {
+    if (blob.size < 1500) {
+      setSpraakMelding('Ik hoorde niets. Typ je antwoord, of tik nog een keer op Inspreken.');
       return;
     }
-    // Na 8 seconden nog niets gehoord: laat het weten, maar blijf luisteren.
-    window.clearTimeout(stilteTimerRef.current);
-    stilteTimerRef.current = window.setTimeout(() => {
-      if (wilOpnemenRef.current && !hoordeIetsRef.current) {
-        setSpraakMelding('Ik hoor nog niets. Praat wat dichter bij de telefoon, of typ je antwoord.');
+    setUitschrijven(true);
+    const stop = new AbortController();
+    const wekker = window.setTimeout(() => stop.abort(), 30000);
+    try {
+      const res = await fetch('/api/transcribe', {
+        method: 'POST',
+        headers: { 'Content-Type': (blob.type || 'audio/webm').split(';')[0] },
+        body: blob,
+        signal: stop.signal,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (id !== opnameIdRef.current) return;
+      if (!res.ok) throw new Error(data?.error || 'mislukt');
+      const tekst = String(data.tekst || '').trim();
+      if (!tekst) {
+        setSpraakMelding('Ik hoorde niets. Typ je antwoord, of tik nog een keer op Inspreken.');
+        return;
       }
-    }, 8000);
-    invoerRef.current?.focus();
-  };
-
-  const typ = (t: string) => {
-    zetTekst(t);
-    if (neemtOp) {
-      // Wat nu in het veld staat is de nieuwe basis; eerdere spraak is daarin opgenomen.
-      basisTekstRef.current = t.trim();
-      verwerktRef.current = aantalRef.current;
+      // Zet de gesproken tekst op de plek waar je begon met inspreken; wat je intussen typte komt erna.
+      const nu = tekstRef.current;
+      const plek = Math.min(invoegPlekRef.current, nu.length);
+      zetTekst([nu.slice(0, plek).trim(), tekst, nu.slice(plek).trim()].filter(Boolean).join(' '));
+      setSpraakMelding(null);
+    } catch {
+      if (id !== opnameIdRef.current) return;
+      setSpraakMelding('Uitschrijven lukte niet. Typ je antwoord, of probeer nog een keer in te spreken.');
+    } finally {
+      window.clearTimeout(wekker);
+      if (id === opnameIdRef.current) {
+        setUitschrijven(false);
+        setTimeout(() => invoerRef.current?.focus(), 50);
+      }
     }
   };
+
+  const startOpname = async () => {
+    if (!KAN_OPNEMEN || neemtOp) return;
+    breekOpnameAf();
+    setSpraakMelding(null);
+    const id = opnameIdRef.current;
+    let stream: MediaStream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    } catch {
+      setSpraakMelding('De microfoon mag niet gebruikt worden. Sta de microfoon toe, of typ je antwoord.');
+      invoerRef.current?.focus();
+      return;
+    }
+    if (id !== opnameIdRef.current) { stream.getTracks().forEach((t) => t.stop()); return; }
+    const formaat = kiesGeluidsformaat();
+    let r: any;
+    try {
+      r = new (window as any).MediaRecorder(stream, formaat ? { mimeType: formaat } : undefined);
+    } catch {
+      stream.getTracks().forEach((t) => t.stop());
+      setSpraakMelding('Inspreken lukte niet. Typ je antwoord.');
+      return;
+    }
+    const delen: Blob[] = [];
+    r.ondataavailable = (e: any) => { if (e.data?.size) delen.push(e.data); };
+    r.onstop = () => {
+      if (id !== opnameIdRef.current) return;
+      sluitMicrofoon();
+      schrijfUit(new Blob(delen, { type: r.mimeType || formaat || 'audio/mp4' }), id);
+    };
+    invoegPlekRef.current = tekstRef.current.length;
+    streamRef.current = stream;
+    recorderRef.current = r;
+    r.start(1000);
+    setSeconden(0);
+    setNeemtOp(true);
+    const begin = Date.now();
+    klokRef.current = window.setInterval(() => {
+      const sec = Math.floor((Date.now() - begin) / 1000);
+      setSeconden(sec);
+      if (sec >= MAX_OPNAME_SEC) stopOpname();
+    }, 500);
+  };
+
+  const stopOpname = () => {
+    const r = recorderRef.current;
+    if (r && r.state !== 'inactive') { try { r.stop(); } catch { sluitMicrofoon(); } }
+    else sluitMicrofoon();
+  };
+
+  // Tik je in het veld tijdens een opname, dan stopt de opname en kun je meteen typen.
+  const naarTypen = () => { if (neemtOp) stopOpname(); };
 
   // Eén poging: haalt het antwoord op en toont de tekst terwijl die binnenkomt.
   const haalAntwoord = async (nieuweBerichten: Bericht[], afronden: boolean): Promise<ChatAntwoord> => {
@@ -412,24 +418,27 @@ const App: React.FC = () => {
           ref={invoerRef}
           value={invoer}
           onChange={(e) => typ(e.target.value)}
+          onFocus={naarTypen}
+          onPointerDown={naarTypen}
           onKeyDown={opToets}
           rows={4}
-          placeholder={neemtOp ? 'Ik luister... praat gewoon, je kunt ook typen.' : laatsteRapport ? 'Correctie of aanvulling...' : 'Typ of spreek je antwoord in...'}
+          placeholder={neemtOp ? 'Ik luister... tik hier om te typen.' : uitschrijven ? 'Tekst wordt uitgeschreven...' : laatsteRapport ? 'Correctie of aanvulling...' : 'Typ of spreek je antwoord in...'}
           className="w-full bg-stone-50/50 border border-stone-100 rounded-[24px] p-5 pr-5 pb-16 text-stone-800 placeholder:text-stone-400 focus:outline-none focus:border-ago-green/30 transition-all text-base font-light resize-none"
         />
         <div className="absolute left-4 right-4 bottom-4 flex items-center gap-2">
-          {SpraakHerkenning && (
+          {KAN_OPNEMEN && (
             <button
               type="button"
               onClick={neemtOp ? stopOpname : startOpname}
-              className={`flex items-center gap-2 px-3 py-2 rounded-full border text-[10px] font-bold uppercase tracking-wider transition-all ${neemtOp ? 'bg-stone-800 border-stone-800 text-white animate-pulse' : 'bg-white border-stone-200 text-stone-500 hover:border-ago-green hover:text-ago-green'}`}
+              disabled={uitschrijven}
+              className={`flex items-center gap-2 px-3 py-2 rounded-full border text-[10px] font-bold uppercase tracking-wider transition-all disabled:opacity-50 ${neemtOp ? 'bg-stone-800 border-stone-800 text-white animate-pulse' : 'bg-white border-stone-200 text-stone-500 hover:border-ago-green hover:text-ago-green'}`}
             >
               <span className={`w-2 h-2 rounded-full ${neemtOp ? 'bg-white' : 'bg-red-400'}`} />
-              {neemtOp ? 'Stop opname' : 'Inspreken'}
+              {neemtOp ? `Stop opname ${Math.floor(seconden / 60)}:${String(seconden % 60).padStart(2, '0')}` : uitschrijven ? 'Uitschrijven...' : 'Inspreken'}
             </button>
           )}
           <div className="flex-1" />
-          <button onClick={verstuur} disabled={bezig || !invoer.trim()} className="px-5 py-2 rounded-full bg-ago-green text-white text-[10px] font-bold uppercase tracking-wider hover:bg-ago-green-dark disabled:bg-stone-200 disabled:text-stone-400">
+          <button onClick={verstuur} disabled={bezig || neemtOp || uitschrijven || !invoer.trim()} className="px-5 py-2 rounded-full bg-ago-green text-white text-[10px] font-bold uppercase tracking-wider hover:bg-ago-green-dark disabled:bg-stone-200 disabled:text-stone-400">
             Verstuur
           </button>
         </div>

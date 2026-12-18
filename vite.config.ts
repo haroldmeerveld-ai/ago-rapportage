@@ -2,34 +2,41 @@ import path from 'path';
 import { defineConfig, loadEnv, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import chatHandler from './api/chat';
+import transcribeHandler from './api/transcribe';
 
-// Laat /api/chat ook lokaal werken met `npm run dev` (op Vercel draait api/chat.ts zelf).
+// Laat /api/chat en /api/transcribe ook lokaal werken met `npm run dev` (op Vercel draaien de api-bestanden zelf).
 const lokaleApi = (): Plugin => ({
-  name: 'lokale-api-chat',
+  name: 'lokale-api',
   configureServer(server) {
-    server.middlewares.use('/api/chat', (req, res) => {
-      let ruw = '';
-      req.on('data', (chunk) => (ruw += chunk));
-      req.on('end', async () => {
-        const antwoord = await chatHandler(
-          new Request('http://localhost/api/chat', {
-            method: req.method,
-            headers: { 'Content-Type': 'application/json' },
-            body: req.method === 'POST' ? ruw : undefined,
-          })
-        );
-        res.statusCode = antwoord.status;
-        antwoord.headers.forEach((v, k) => res.setHeader(k, v));
-        if (!antwoord.body) return res.end();
-        const reader = antwoord.body.getReader();
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          res.write(value);
-        }
-        res.end();
+    const routes: Record<string, (req: Request) => Promise<Response>> = {
+      '/api/chat': chatHandler,
+      '/api/transcribe': transcribeHandler,
+    };
+    for (const [pad, handler] of Object.entries(routes)) {
+      server.middlewares.use(pad, (req, res) => {
+        const delen: Buffer[] = [];
+        req.on('data', (chunk) => delen.push(chunk));
+        req.on('end', async () => {
+          const antwoord = await handler(
+            new Request('http://localhost' + pad, {
+              method: req.method,
+              headers: { 'Content-Type': String(req.headers['content-type'] || 'application/json') },
+              body: req.method === 'POST' ? Buffer.concat(delen) : undefined,
+            })
+          );
+          res.statusCode = antwoord.status;
+          antwoord.headers.forEach((v, k) => res.setHeader(k, v));
+          if (!antwoord.body) return res.end();
+          const reader = antwoord.body.getReader();
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            res.write(value);
+          }
+          res.end();
+        });
       });
-    });
+    }
   },
 });
 
