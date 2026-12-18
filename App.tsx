@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState, KeyboardEvent } from 'react';
 import { Layout } from './components/Layout';
 import type { Bericht, ChatAntwoord, Modus } from './api/chat';
+import { willekeurigVoorbeeld } from './natuurVoorbeelden';
 
 const OPENING: Record<Modus, string> = {
   vrij: 'Vertel of typ hoe de dag verliep. Begin met de initiaal van het kind.',
@@ -28,6 +29,13 @@ const leesAntwoord = (ruw: string): ChatAntwoord => {
   return { soort: json.soort === 'rapportage' ? 'rapportage' : 'vraag', tekst };
 };
 
+const NatuurTip: React.FC<{ tekst: string }> = ({ tekst }) => (
+  <div className="p-4 rounded-2xl bg-ago-green-light/60 border border-ago-green/15 text-sm text-stone-700">
+    <span className="block text-[10px] font-bold uppercase tracking-[0.2em] text-ago-green mb-1">Natuur als co-therapeut, bijvoorbeeld</span>
+    {tekst}
+  </div>
+);
+
 const Rapport: React.FC<{ tekst: string }> = ({ tekst }) => (
   <div className="space-y-1 text-stone-700 leading-relaxed">
     {tekst.split('\n').map((regel, i) => {
@@ -51,6 +59,8 @@ const App: React.FC = () => {
   const [neemtOp, setNeemtOp] = useState(false);
   const [lopend, setLopend] = useState<ChatAntwoord | null>(null);
   const [wachtLang, setWachtLang] = useState(false);
+  // Elke keer dat de app opent (en bij iedere nieuwe rapportage) een ander natuurvoorbeeld.
+  const [natuurTip, setNatuurTip] = useState(() => willekeurigVoorbeeld());
 
   useEffect(() => {
     if (!bezig) { setWachtLang(false); return; }
@@ -176,6 +186,7 @@ const App: React.FC = () => {
         antwoord = await haalAntwoord(nieuweBerichten, afronden);
       }
       setBerichten([...nieuweBerichten, { rol: 'assistent', soort: antwoord.soort, tekst: antwoord.tekst }]);
+      if (antwoord.soort === 'vraag' && /co-therapeut/i.test(antwoord.tekst)) setNatuurTip((oud) => willekeurigVoorbeeld(oud));
       setGekopieerd(false);
     } catch {
       // Haal het verstuurde bericht terug uit de chat en zet het weer in het invoerveld,
@@ -213,6 +224,7 @@ const App: React.FC = () => {
   };
 
   const opnieuw = () => {
+    setNatuurTip((oud) => willekeurigVoorbeeld(oud));
     stopOpname();
     setModus(null);
     setBerichten([]);
@@ -249,6 +261,7 @@ const App: React.FC = () => {
             <span className="block text-sm text-stone-500 font-light">De assistent stelt korte vragen, één tegelijk.</span>
           </button>
         </div>
+        <div className="mt-8"><NatuurTip tekst={natuurTip} /></div>
       </Layout>
     );
   }
@@ -278,8 +291,13 @@ const App: React.FC = () => {
               <Rapport tekst={b.tekst} />
             </div>
           ) : (
-            <div key={i} className="flex justify-start">
-              <div className="max-w-[85%] bg-stone-100 text-stone-800 rounded-3xl rounded-bl-md px-5 py-3 whitespace-pre-wrap">{b.tekst}</div>
+            <div key={i} className="space-y-2">
+              <div className="flex justify-start">
+                <div className="max-w-[85%] bg-stone-100 text-stone-800 rounded-3xl rounded-bl-md px-5 py-3 whitespace-pre-wrap">{b.tekst}</div>
+              </div>
+              {i === berichten.length - 1 && /co-therapeut/i.test(b.tekst) && (
+                <div className="max-w-[85%]"><NatuurTip tekst={natuurTip} /></div>
+              )}
             </div>
           )
         )}
