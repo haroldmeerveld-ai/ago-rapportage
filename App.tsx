@@ -238,16 +238,18 @@ const App: React.FC = () => {
             </button>
           )}
           <div className="flex-1" />
-          {!laatsteRapport && berichten.length > 1 && (
-            <button onClick={rondAf} disabled={bezig} className="px-4 py-2 rounded-full border border-stone-200 bg-white text-stone-500 hover:border-ago-green hover:text-ago-green text-[10px] font-bold uppercase tracking-wider disabled:opacity-40">
-              Klaar, maak rapportage
-            </button>
-          )}
           <button onClick={verstuur} disabled={bezig || !invoer.trim()} className="px-5 py-2 rounded-full bg-ago-green text-white text-[10px] font-bold uppercase tracking-wider hover:bg-ago-green-dark disabled:bg-stone-200 disabled:text-stone-400">
             Verstuur
           </button>
         </div>
       </div>
+      {!laatsteRapport && berichten.some((b) => b.rol === 'behandelaar') && (
+        <div className="text-center mt-3">
+          <button onClick={rondAf} disabled={bezig} className="text-[11px] text-stone-400 hover:text-ago-green underline underline-offset-2 disabled:opacity-40">
+            Sla vragen over, maak rapportage
+          </button>
+        </div>
+      )}
     </Layout>
   );
 };
