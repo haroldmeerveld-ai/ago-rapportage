@@ -50,6 +50,10 @@ export const NATUUR_VOORBEELDEN: string[] = [
   'Onderarmen in koud beekwater.',
   'Een blad op de beek zien wegdrijven.',
   'Even liggen in de hangmat.',
+  // Vooraf meedenken: wat kan het bos doen?
+  'In plaats van basketbal: wat kan het bos hier doen?',
+  'In plaats van een spelletje binnen: rennen tussen de bomen of over een boomstam.',
+  'In plaats van praten aan tafel: samen lopen op een bospad.',
 ];
 
 
