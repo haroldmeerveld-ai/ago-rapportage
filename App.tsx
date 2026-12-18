@@ -135,7 +135,7 @@ const App: React.FC = () => {
     }
     setUitschrijven(true);
     const stop = new AbortController();
-    const wekker = window.setTimeout(() => stop.abort(), 30000);
+    const wekker = window.setTimeout(() => stop.abort(), 25000);
     try {
       const res = await fetch('/api/transcribe', {
         method: 'POST',
@@ -145,6 +145,10 @@ const App: React.FC = () => {
       });
       const data = await res.json().catch(() => ({}));
       if (id !== opnameIdRef.current) return;
+      if (res.status === 429) {
+        setSpraakMelding('Uitschrijven is even overbelast. Wacht een minuut, of typ je antwoord.');
+        return;
+      }
       if (!res.ok) throw new Error(data?.error || 'mislukt');
       const tekst = String(data.tekst || '').trim();
       if (!tekst) {
@@ -158,7 +162,7 @@ const App: React.FC = () => {
       setSpraakMelding(null);
     } catch {
       if (id !== opnameIdRef.current) return;
-      setSpraakMelding('Uitschrijven lukte niet. Typ je antwoord, of probeer nog een keer in te spreken.');
+      setSpraakMelding('Uitschrijven lukte niet, misschien door een zwakke verbinding. Typ je antwoord, of probeer nog een keer in te spreken.');
     } finally {
       window.clearTimeout(wekker);
       if (id === opnameIdRef.current) {
@@ -223,23 +227,37 @@ const App: React.FC = () => {
 
   // Eén poging: haalt het antwoord op en toont de tekst terwijl die binnenkomt.
   const haalAntwoord = async (nieuweBerichten: Bericht[], afronden: boolean): Promise<ChatAntwoord> => {
-    const res = await fetch('/api/chat', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ modus, berichten: nieuweBerichten, afronden }),
-    });
-    if (!res.ok || !res.body) throw new Error('mislukt');
-    const reader = res.body.getReader();
-    const decoder = new TextDecoder();
-    let ruw = '';
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      ruw += decoder.decode(value, { stream: true });
-      const deel = deelAntwoord(ruw);
-      if (deel) setLopend(deel);
+    // Komt er 25 seconden niets binnen, dan breken we af: nooit eindeloos wachten.
+    const stop = new AbortController();
+    let wekker = window.setTimeout(() => stop.abort(), 25000);
+    const wacht = () => { window.clearTimeout(wekker); wekker = window.setTimeout(() => stop.abort(), 25000); };
+    try {
+      const res = await fetch('/api/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ modus, berichten: nieuweBerichten, afronden }),
+        signal: stop.signal,
+      });
+      if (res.status === 429) throw new Error('overbelast');
+      if (!res.ok || !res.body) throw new Error('mislukt');
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let ruw = '';
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        wacht();
+        ruw += decoder.decode(value, { stream: true });
+        const deel = deelAntwoord(ruw);
+        if (deel) setLopend(deel);
+      }
+      return leesAntwoord(ruw);
+    } catch (e: any) {
+      if (stop.signal.aborted) throw new Error('timeout');
+      throw e;
+    } finally {
+      window.clearTimeout(wekker);
     }
-    return leesAntwoord(ruw);
   };
 
   const vraagAssistent = async (nieuweBerichten: Bericht[], afronden = false, teruggezet = '') => {
@@ -250,22 +268,30 @@ const App: React.FC = () => {
       let antwoord: ChatAntwoord;
       try {
         antwoord = await haalAntwoord(nieuweBerichten, afronden);
-      } catch {
-        // Eén keer stil opnieuw proberen (bijv. netwerkhapering of drukte bij het model).
+      } catch (e: any) {
+        // Bij overbelasting niet meteen opnieuw: dat maakt het alleen erger.
+        if (e?.message === 'overbelast' || e?.message === 'timeout') throw e;
+        // Anders één keer stil opnieuw proberen (bijv. netwerkhapering).
         setLopend(null);
         antwoord = await haalAntwoord(nieuweBerichten, afronden);
       }
       setBerichten([...nieuweBerichten, { rol: 'assistent', soort: antwoord.soort, tekst: antwoord.tekst }]);
       if (antwoord.soort === 'vraag' && /co-therapeut/i.test(antwoord.tekst)) setNatuurTip((oud) => willekeurigVoorbeeld(oud));
       setGekopieerd(false);
-    } catch {
+    } catch (e: any) {
       // Haal het verstuurde bericht terug uit de chat en zet het weer in het invoerveld,
       // zodat opnieuw versturen geen dubbel bericht geeft.
       if (teruggezet) {
         setBerichten(nieuweBerichten.slice(0, -1));
         zetTekst(teruggezet);
       }
-      setFout('Het lukte even niet. Je tekst staat weer in het invoerveld, druk nog een keer op Verstuur.');
+      const waarom =
+        e?.message === 'overbelast'
+          ? 'De assistent is even overbelast. Wacht een minuut en druk dan nog een keer op Verstuur.'
+          : e?.message === 'timeout'
+            ? 'Het duurde te lang, misschien door een zwakke verbinding. Druk nog een keer op Verstuur.'
+            : 'Het lukte even niet, misschien door een zwakke verbinding. Druk nog een keer op Verstuur.';
+      setFout(teruggezet ? `${waarom} Je tekst staat weer in het invoerveld.` : waarom);
     } finally {
       setBezig(false);
       setLopend(null);

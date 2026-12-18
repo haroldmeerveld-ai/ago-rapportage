@@ -368,12 +368,21 @@ function geminiBody(verzoek: ChatVerzoek, metThinking: boolean) {
 async function startGeminiStream(verzoek: ChatVerzoek, apiKey: string): Promise<Response> {
   const model = process.env.GEMINI_MODEL || 'gemini-3-flash-preview';
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?alt=sse`;
-  const vraag = (metThinking: boolean) =>
-    fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
-      body: JSON.stringify(geminiBody(verzoek, metThinking)),
-    });
+  // Wacht hooguit 20 seconden op het begin van het antwoord, zodat de app nooit eindeloos hangt.
+  const vraag = async (metThinking: boolean) => {
+    const stop = new AbortController();
+    const wekker = setTimeout(() => stop.abort(), 20000);
+    try {
+      return await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+        body: JSON.stringify(geminiBody(verzoek, metThinking)),
+        signal: stop.signal,
+      });
+    } finally {
+      clearTimeout(wekker);
+    }
+  };
   let res = await vraag(true);
   if (res.status === 429 || res.status >= 500) {
     // Drukte of storing bij Gemini: één keer opnieuw na een halve seconde.
@@ -452,6 +461,7 @@ export default async function handler(req: Request): Promise<Response> {
     gemini = await startGeminiStream(verzoek, apiKey);
   } catch (e) {
     console.error(e);
+    if (/status 429/.test(String(e))) return json({ error: 'overbelast' }, 429);
     return json({ error: 'De assistent kon nu niet antwoorden. Probeer het opnieuw.' }, 502);
   }
 

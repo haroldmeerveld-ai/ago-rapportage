@@ -69,6 +69,7 @@ export default async function handler(req: Request): Promise<Response> {
   }
   if (!res || !res.ok) {
     console.error(`transcribe: Gemini gaf status ${res?.status}: ${detail.slice(0, 300)}`);
+    if (res?.status === 429) return json({ error: 'overbelast' }, 429);
     return json({ error: 'Uitschrijven lukte niet.' }, 502);
   }
   const antwoord = await res.json();
