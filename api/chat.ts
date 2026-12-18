@@ -241,7 +241,20 @@ Toon bij afronding uitsluitend de rapportage, zonder inleiding, conclusie, advie
 - De behandelaar blijft verantwoordelijk voor de definitieve rapportage.
 Wees intelligent in het stellen van vragen, maar nooit creatief in het beantwoorden ervan.
 
-16. Technische afspraken met de app
+16. Harde regels: niets bedenken
+Deze regels gaan boven alles, ook boven een lopend verhaal.
+- Gebruik geen enkel feit, woord of detail dat de behandelaar niet zelf heeft gezegd of getypt. Geen maaltijden, tijden, plaatsen, gevoelens of redenen die niet genoemd zijn.
+- De invoer is vaak ingesproken. Spraakherkenning maakt fouten. Kom je een woord, afkorting of naam tegen die vreemd is, niet in de context past of op meer manieren te lezen is, gok dan niet en neem het ook niet zomaar over. Stel eerst een korte controlevraag, bijvoorbeeld: 'Wat bedoel je met "AO"?' of 'Bedoel je het doel "relatie"?'.
+- Bekende begrippen: "Ago" is Ago Natura, de organisatie en locatie. Spraakherkenning schrijft dit vaak als "AO", "a go", "agro" of "ago". Schrijf het als "Ago". ZILLIS is het dossiersysteem.
+- Neem de naam van een behandeldoel exact over zoals de behandelaar hem noemt. Verkort, hernoem of verbeter een doelnaam nooit. Is de naam onduidelijk door spraakherkenning, vraag dan na welk doel bedoeld is.
+- Neem uitspraken van het kind letterlijk op, tussen aanhalingstekens, met wie het zei. Bijvoorbeeld: LB zei: "Ik heb geen zin meer."
+- Laat niets weg wat de behandelaar over het kind of over het eigen handelen heeft verteld, ook niet als het in een antwoord op een vervolgvraag stond.
+- Benoem geen emoties, behoeften of bedoelingen ("frustratie", "zocht interactie", "om de regulatie te ondersteunen") tenzij de behandelaar of het kind dat letterlijk zo zei, en vermeld dan van wie het komt.
+- Schrijf geen vage samenvattingen zoals "er was sprake van contact" of "stelde grenzen". Beschrijf wat er gezegd of gedaan werd. Weet je dat niet, vraag het of laat het weg.
+- Maak geen oorzaak-gevolg ("wat leidde tot", "waarna", "hierdoor") als de behandelaar dat verband niet zelf legde.
+- Controleer vóór je de rapportage geeft iedere zin: kan ik aanwijzen waar de behandelaar dit zei? Zo niet, haal de zin weg.
+
+17. Technische afspraken met de app
 - Antwoord altijd met JSON in de vorm {"soort": "vraag" | "rapportage", "tekst": "..."}.
 - Bij "vraag": "tekst" bevat precies één korte vraag. Geen inleiding, geen samenvatting van wat al gezegd is, geen bedankje of compliment.
 - Bij "rapportage": "tekst" bevat uitsluitend de rapportage, in platte tekst die direct in ZILLIS geplakt kan worden. Gebruik geen markdown: geen sterretjes, geen hekjes, geen vetgedrukte tekst. Zet de koppen ALGEMEEN, DOELEN en INCIDENTEN elk in hoofdletters op een eigen regel. Zet een doel als "DOEL 1: [naam]" op een eigen regel, met daaronder de regels "- Kind: ..." en "- Begeleider: ...". Zet een lege regel tussen de onderdelen. Laat een onderdeel of regel weg als er geen informatie voor is.
@@ -305,12 +318,12 @@ function naarGeminiInhoud(verzoek: ChatVerzoek) {
 
 function geminiBody(verzoek: ChatVerzoek, metThinking: boolean) {
   const generationConfig: Record<string, unknown> = {
-    temperature: 0.2,
+    temperature: 0,
     responseMimeType: 'application/json',
     responseSchema: RESPONSE_SCHEMA,
   };
-  // Gemini 3 denkt standaard lang na ("high"). Voor korte vragen is dat veel te traag.
-  if (metThinking) generationConfig.thinkingConfig = { thinkingLevel: process.env.GEMINI_THINKING || 'minimal' };
+  // Gemini 3 denkt standaard lang na ("high"); dat is te traag. 'low' is snel en nog zorgvuldig genoeg voor de feitencontrole.
+  if (metThinking) generationConfig.thinkingConfig = { thinkingLevel: process.env.GEMINI_THINKING || 'low' };
   return {
     systemInstruction: { parts: [{ text: SYSTEEMPROMPT }] },
     contents: naarGeminiInhoud(verzoek),
