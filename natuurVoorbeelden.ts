@@ -3,6 +3,7 @@
 //   [T] Therapie in een outdoorsetting
 //   [V] Visie Ago Natura
 //   [D] Dichter bij: 9 gebieden (wandelen in de natuur)
+//   [N] Drie niveaus / driehoek Berger & McLeod (2006): natuur doet iets wat jij niet kunt sturen
 // Voeg gerust voorbeelden toe; houd ze kort en concreet.
 export const NATUUR_VOORBEELDEN: string[] = [
   // [T] brandnetel
@@ -39,7 +40,22 @@ export const NATUUR_VOORBEELDEN: string[] = [
   'In slow motion door het bos lopen en dingen aanraken, om in het hier en nu te zijn.',
   'In het gras liggen en de tijd nemen om alles te zien, horen, voelen en ruiken.',
   'In een boom klimmen en daar een poos blijven zitten.',
+  // [N] de natuur draagt het werk
+  'Een kind dat ontregeld binnenkomt en met jou een stuk door het bos loopt, zakt vaak. Het ritme van lopen doet het werk.',
+  'Een helling die te steil is om bij te praten. Wat daarna gezegd wordt, is korter en echter.',
+  'Doorgaan als het regent. Niet afzeggen is al oefenen met iets doen wat je eigenlijk niet wilt.',
+  'Zitten tot het schemert. Niet jij bepaalt wanneer het stopt, het licht doet dat.',
+  'Wachten op een dier. Je kunt het niet afdwingen, en dat is precies de oefening.',
+  'Dezelfde boom of dezelfde plek, week na week. De plek verandert, het kind ziet het.',
+  'Onderarmen in koud beekwater. De kou doet het werk, niet jij.',
+  'Op blote voeten over wisselende ondergrond. De ondergrond onderhandelt niet.',
+  'Een blad op een beek zien wegdrijven, of zien blijven hangen. Het water beweegt zonder jou.',
+  'Een jongen die niet wil praten, begint ineens boven op de heuvel. Niemand had het bedacht, de plek deed het.',
+  'Een meisje dat dichtklapt, zakt weer in de hangmat.',
 ];
+
+// Hulpvraag bij elk voorbeeld (drie brillen / driehoek Berger & McLeod).
+export const NATUUR_HULPVRAAG = 'Kon dit ook in een gymzaal? Dan was de natuur decor. Deed de natuur iets wat jij niet kon sturen? Dan was zij co-therapeut.';
 
 export const willekeurigVoorbeeld = (behalve?: string): string => {
   const keuze = NATUUR_VOORBEELDEN.filter((v) => v !== behalve);
