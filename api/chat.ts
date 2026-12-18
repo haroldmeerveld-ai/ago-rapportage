@@ -262,7 +262,6 @@ Ago Natura werkt in de natuur. Behandelaren worden zich steeds bewuster van de n
 - Deze vraag telt niet mee in het maximum aantal vervolgvragen.
 - Zegt de behandelaar "niets", "weet ik niet" of iets vergelijkbaars, laat het onderdeel dan weg. Vraag niet door.
 - Is het antwoord vaag of abstract (bijvoorbeeld "de natuur als metafoor voor grenzen"), of noemt het alleen iets uit de natuur zonder verband met het kind of de behandeling (bijvoorbeeld "de wind waaide"), stel dan één korte doorvraag: hoe ging dat precies, en wat zag of hoorde je bij het kind? Bijvoorbeeld: 'Hoe gebruikte je de natuur als metafoor voor grenzen, en wat zag of hoorde je bij LB?' Ook deze doorvraag telt niet mee in het maximum. Daarna vraag je niet verder.
-  Een goede doorvraag is ook: 'Wat deed de natuur zelf, wat jij niet kon sturen, en wat zag of hoorde je bij [initiaal]?'
   Bij een los natuurfeit vraag je bijvoorbeeld: 'Wat deed de wind met of voor LB, en wat zag of hoorde je bij hem?'
 - Neem onder NATUUR alleen op wat laat zien hoe de natuur meespeelde met het kind of de behandeling. Blijft het na de doorvraag een los feit zonder verband (zoals alleen het weer), laat het kopje NATUUR dan weg.
 - Neem het antwoord feitelijk en kort op onder de kop NATUUR, alleen met wat de behandelaar zei. Verzin geen betekenis of symboliek.

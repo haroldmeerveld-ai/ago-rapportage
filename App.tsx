@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState, KeyboardEvent } from 'react';
 import { Layout } from './components/Layout';
 import type { Bericht, ChatAntwoord, Modus } from './api/chat';
-import { willekeurigVoorbeeld, NATUUR_HULPVRAAG } from './natuurVoorbeelden';
+import { willekeurigVoorbeeld } from './natuurVoorbeelden';
 
 const OPENING: Record<Modus, string> = {
   vrij: 'Vertel of typ hoe de dag verliep. Begin met de initiaal van het kind.',
@@ -33,7 +33,6 @@ const NatuurTip: React.FC<{ tekst: string }> = ({ tekst }) => (
   <div className="p-4 rounded-2xl bg-ago-green-light/60 border border-ago-green/15 text-sm text-stone-700">
     <span className="block text-[10px] font-bold uppercase tracking-[0.2em] text-ago-green mb-1">Natuur als co-therapeut, bijvoorbeeld</span>
     {tekst}
-    <span className="block mt-2 text-[11px] text-stone-500 italic">{NATUUR_HULPVRAAG}</span>
   </div>
 );
 
