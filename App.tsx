@@ -62,7 +62,7 @@ const App: React.FC = () => {
     eindeRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
   }, [berichten, bezig, lopend]);
 
-  useEffect(() => () => herkenningRef.current?.abort(), []);
+  useEffect(() => () => { wilOpnemenRef.current = false; herkenningRef.current?.abort(); }, []);
 
   const start = (m: Modus) => {
     setModus(m);
@@ -70,35 +70,68 @@ const App: React.FC = () => {
     setTimeout(() => invoerRef.current?.focus(), 50);
   };
 
+  // Spraak en typen lopen door elkaar: getypte tekst blijft staan, nieuwe spraak komt erachter.
+  const wilOpnemenRef = useRef(false);
+  const tekstRef = useRef('');
+  const verwerktRef = useRef(0);
+  const aantalRef = useRef(0);
+
+  const zetTekst = (t: string) => { tekstRef.current = t; setInvoer(t); };
+
   const stopOpname = () => {
+    wilOpnemenRef.current = false;
     herkenningRef.current?.stop();
     herkenningRef.current = null;
     setNeemtOp(false);
   };
 
-  const startOpname = () => {
-    if (!SpraakHerkenning) return;
+  const startSessie = () => {
     const h = new SpraakHerkenning();
     h.lang = 'nl-NL';
     h.continuous = true;
     h.interimResults = true;
-    basisTekstRef.current = invoer.trim();
+    basisTekstRef.current = tekstRef.current.trim();
+    verwerktRef.current = 0;
+    aantalRef.current = 0;
     h.onresult = (e: any) => {
-      let definitief = '';
-      let tussen = '';
-      for (let i = 0; i < e.results.length; i++) {
-        const t = e.results[i][0].transcript;
-        if (e.results[i].isFinal) definitief += t + ' ';
-        else tussen += t;
-      }
-      const delen = [basisTekstRef.current, definitief.trim(), tussen.trim()].filter(Boolean);
-      setInvoer(delen.join(' '));
+      aantalRef.current = e.results.length;
+      let gesproken = '';
+      for (let i = verwerktRef.current; i < e.results.length; i++) gesproken += e.results[i][0].transcript;
+      zetTekst([basisTekstRef.current, gesproken.trim()].filter(Boolean).join(' '));
     };
-    h.onend = () => { if (herkenningRef.current === h) { herkenningRef.current = null; setNeemtOp(false); } };
-    h.onerror = () => { herkenningRef.current = null; setNeemtOp(false); };
+    h.onend = () => {
+      if (herkenningRef.current !== h) return;
+      // Chrome stopt na een stilte; blijf luisteren tot de gebruiker zelf stopt.
+      if (wilOpnemenRef.current) {
+        try { startSessie(); return; } catch { /* valt door naar stoppen */ }
+      }
+      herkenningRef.current = null;
+      setNeemtOp(false);
+    };
+    h.onerror = (e: any) => {
+      if (e?.error === 'no-speech' || e?.error === 'aborted') return;
+      wilOpnemenRef.current = false;
+      setNeemtOp(false);
+    };
     herkenningRef.current = h;
-    setNeemtOp(true);
     h.start();
+  };
+
+  const startOpname = () => {
+    if (!SpraakHerkenning) return;
+    wilOpnemenRef.current = true;
+    setNeemtOp(true);
+    startSessie();
+    invoerRef.current?.focus();
+  };
+
+  const typ = (t: string) => {
+    zetTekst(t);
+    if (neemtOp) {
+      // Wat nu in het veld staat is de nieuwe basis; eerdere spraak is daarin opgenomen.
+      basisTekstRef.current = t.trim();
+      verwerktRef.current = aantalRef.current;
+    }
   };
 
   const vraagAssistent = async (nieuweBerichten: Bericht[], afronden = false) => {
@@ -149,7 +182,7 @@ const App: React.FC = () => {
     if (neemtOp) stopOpname();
     const nieuw: Bericht[] = [...berichten, { rol: 'behandelaar', tekst }];
     setBerichten(nieuw);
-    setInvoer('');
+    zetTekst('');
     vraagAssistent(nieuw);
   };
 
@@ -159,7 +192,7 @@ const App: React.FC = () => {
     const tekst = invoer.trim();
     const nieuw: Bericht[] = tekst ? [...berichten, { rol: 'behandelaar', tekst }] : berichten;
     setBerichten(nieuw);
-    setInvoer('');
+    zetTekst('');
     vraagAssistent(nieuw, true);
   };
 
@@ -167,7 +200,7 @@ const App: React.FC = () => {
     stopOpname();
     setModus(null);
     setBerichten([]);
-    setInvoer('');
+    zetTekst('');
     setFout(null);
     setGekopieerd(false);
   };
@@ -267,10 +300,10 @@ const App: React.FC = () => {
         <textarea
           ref={invoerRef}
           value={invoer}
-          onChange={(e) => setInvoer(e.target.value)}
+          onChange={(e) => typ(e.target.value)}
           onKeyDown={opToets}
           rows={4}
-          placeholder={laatsteRapport ? 'Correctie of aanvulling...' : 'Typ of spreek je antwoord in...'}
+          placeholder={neemtOp ? 'Ik luister... praat gewoon, je kunt ook typen.' : laatsteRapport ? 'Correctie of aanvulling...' : 'Typ of spreek je antwoord in...'}
           className="w-full bg-stone-50/50 border border-stone-100 rounded-[24px] p-5 pr-5 pb-16 text-stone-800 placeholder:text-stone-400 focus:outline-none focus:border-ago-green/30 transition-all text-base font-light resize-none"
         />
         <div className="absolute left-4 right-4 bottom-4 flex items-center gap-2">
