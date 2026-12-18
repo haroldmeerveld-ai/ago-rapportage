@@ -135,7 +135,7 @@ const App: React.FC = () => {
     }
     setUitschrijven(true);
     const stop = new AbortController();
-    const wekker = window.setTimeout(() => stop.abort(), 25000);
+    const wekker = window.setTimeout(() => stop.abort(), 45000);
     try {
       const res = await fetch('/api/transcribe', {
         method: 'POST',
