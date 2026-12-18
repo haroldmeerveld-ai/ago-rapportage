@@ -11,6 +11,9 @@ const OPENING: Record<Modus, string> = {
 // Spraakherkenning (Chrome, Edge, Safari)
 const SpraakHerkenning: any =
   typeof window !== 'undefined' ? (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition : null;
+const IS_IOS =
+  typeof navigator !== 'undefined' &&
+  (/iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1));
 
 // Haalt uit half binnengekomen JSON alvast soort en tekst, zodat die zichtbaar zijn.
 const deelAntwoord = (ruw: string): ChatAntwoord | null => {
@@ -57,6 +60,7 @@ const App: React.FC = () => {
   const [fout, setFout] = useState<string | null>(null);
   const [gekopieerd, setGekopieerd] = useState(false);
   const [neemtOp, setNeemtOp] = useState(false);
+  const [spraakMelding, setSpraakMelding] = useState<string | null>(null);
   const [lopend, setLopend] = useState<ChatAntwoord | null>(null);
   const [wachtLang, setWachtLang] = useState(false);
   // Elke keer dat de app opent (en bij iedere nieuwe rapportage) een ander natuurvoorbeeld.
@@ -79,7 +83,7 @@ const App: React.FC = () => {
     eindeRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
   }, [berichten, bezig, lopend]);
 
-  useEffect(() => () => { wilOpnemenRef.current = false; herkenningRef.current?.abort(); }, []);
+  useEffect(() => () => { wilOpnemenRef.current = false; ruimOp(herkenningRef.current, false); }, []);
 
   const start = (m: Modus) => {
     setModus(m);
@@ -95,40 +99,83 @@ const App: React.FC = () => {
 
   const zetTekst = (t: string) => { tekstRef.current = t; setInvoer(t); };
 
+  // Ruimt een opname volledig op. Losgekoppelde handlers zorgen dat een late uitslag
+  // van een oude opname (iOS Safari doet dat) nooit meer in het invoerveld komt.
+  const ruimOp = (h: any, netjes: boolean) => {
+    if (!h) return;
+    if (!netjes) {
+      h.onresult = null; h.onend = null; h.onerror = null;
+      try { h.abort(); } catch { /* al gestopt */ }
+    } else {
+      try { h.stop(); } catch { /* al gestopt */ }
+    }
+  };
+
+  const hoordeIetsRef = useRef(false);
+  const stilteTimerRef = useRef<number | undefined>(undefined);
+
+  const opnameKlaar = () => {
+    window.clearTimeout(stilteTimerRef.current);
+    herkenningRef.current = null;
+    wilOpnemenRef.current = false;
+    setNeemtOp(false);
+  };
+
+  // Knop "Stop opname": laat de laatste woorden nog binnenkomen.
   const stopOpname = () => {
     wilOpnemenRef.current = false;
-    herkenningRef.current?.stop();
-    herkenningRef.current = null;
+    const h = herkenningRef.current;
+    if (!h) { opnameKlaar(); return; }
+    ruimOp(h, true);
+    // Valt onend weg (gebeurt op iOS), dan toch na korte tijd afsluiten.
+    window.setTimeout(() => { if (herkenningRef.current === h) { ruimOp(h, false); opnameKlaar(); } }, 1500);
     setNeemtOp(false);
+  };
+
+  // Bij versturen of opnieuw beginnen: direct en volledig afbreken.
+  const breekOpnameAf = () => {
+    wilOpnemenRef.current = false;
+    ruimOp(herkenningRef.current, false);
+    opnameKlaar();
   };
 
   const startSessie = () => {
     const h = new SpraakHerkenning();
     h.lang = 'nl-NL';
-    h.continuous = true;
+    // iOS Safari geeft bij doorlopend luisteren dubbele of oude tekst terug; daar per zin luisteren.
+    h.continuous = !IS_IOS;
     h.interimResults = true;
     basisTekstRef.current = tekstRef.current.trim();
     verwerktRef.current = 0;
     aantalRef.current = 0;
     h.onresult = (e: any) => {
+      if (herkenningRef.current !== h) return;
       aantalRef.current = e.results.length;
       let gesproken = '';
       for (let i = verwerktRef.current; i < e.results.length; i++) gesproken += e.results[i][0].transcript;
+      if (gesproken.trim()) { hoordeIetsRef.current = true; setSpraakMelding(null); }
       zetTekst([basisTekstRef.current, gesproken.trim()].filter(Boolean).join(' '));
     };
     h.onend = () => {
       if (herkenningRef.current !== h) return;
-      // Chrome stopt na een stilte; blijf luisteren tot de gebruiker zelf stopt.
+      // Stopt na een stilte; blijf luisteren tot de gebruiker zelf stopt.
       if (wilOpnemenRef.current) {
         try { startSessie(); return; } catch { /* valt door naar stoppen */ }
       }
-      herkenningRef.current = null;
-      setNeemtOp(false);
+      const niets = !hoordeIetsRef.current;
+      opnameKlaar();
+      if (niets) setSpraakMelding('Ik hoorde niets. Tik nog een keer op Inspreken, of typ je antwoord.');
     };
     h.onerror = (e: any) => {
+      if (herkenningRef.current !== h) return;
       if (e?.error === 'no-speech' || e?.error === 'aborted') return;
-      wilOpnemenRef.current = false;
-      setNeemtOp(false);
+      ruimOp(h, false);
+      opnameKlaar();
+      setSpraakMelding(
+        e?.error === 'not-allowed' || e?.error === 'service-not-allowed'
+          ? 'Inspreken mag niet van de telefoon of browser. Sta de microfoon toe, of typ je antwoord.'
+          : 'Inspreken lukte niet. Tik nog een keer op Inspreken, of typ je antwoord.',
+      );
     };
     herkenningRef.current = h;
     h.start();
@@ -136,9 +183,26 @@ const App: React.FC = () => {
 
   const startOpname = () => {
     if (!SpraakHerkenning) return;
+    // Altijd met een schone, nieuwe herkenner beginnen.
+    breekOpnameAf();
+    setSpraakMelding(null);
+    hoordeIetsRef.current = false;
     wilOpnemenRef.current = true;
     setNeemtOp(true);
-    startSessie();
+    try {
+      startSessie();
+    } catch {
+      breekOpnameAf();
+      setSpraakMelding('Inspreken lukte niet. Tik nog een keer op Inspreken, of typ je antwoord.');
+      return;
+    }
+    // Na 8 seconden nog niets gehoord: laat het weten, maar blijf luisteren.
+    window.clearTimeout(stilteTimerRef.current);
+    stilteTimerRef.current = window.setTimeout(() => {
+      if (wilOpnemenRef.current && !hoordeIetsRef.current) {
+        setSpraakMelding('Ik hoor nog niets. Praat wat dichter bij de telefoon, of typ je antwoord.');
+      }
+    }, 8000);
     invoerRef.current?.focus();
   };
 
@@ -206,7 +270,8 @@ const App: React.FC = () => {
   const verstuur = () => {
     const tekst = invoer.trim();
     if (!tekst || bezig) return;
-    if (neemtOp) stopOpname();
+    breekOpnameAf();
+    setSpraakMelding(null);
     const nieuw: Bericht[] = [...berichten, { rol: 'behandelaar', tekst }];
     setBerichten(nieuw);
     zetTekst('');
@@ -215,7 +280,8 @@ const App: React.FC = () => {
 
   const rondAf = () => {
     if (bezig) return;
-    if (neemtOp) stopOpname();
+    breekOpnameAf();
+    setSpraakMelding(null);
     const tekst = invoer.trim();
     const nieuw: Bericht[] = tekst ? [...berichten, { rol: 'behandelaar', tekst }] : berichten;
     setBerichten(nieuw);
@@ -225,7 +291,8 @@ const App: React.FC = () => {
 
   const opnieuw = () => {
     setNatuurTip((oud) => willekeurigVoorbeeld(oud));
-    stopOpname();
+    breekOpnameAf();
+    setSpraakMelding(null);
     setModus(null);
     setBerichten([]);
     zetTekst('');
@@ -367,6 +434,7 @@ const App: React.FC = () => {
           </button>
         </div>
       </div>
+      {spraakMelding && <div className="mt-2 px-4 text-xs text-stone-500" role="status">{spraakMelding}</div>}
       {!laatsteRapport && berichten.some((b) => b.rol === 'behandelaar') && (
         <div className="text-center mt-3">
           <button onClick={rondAf} disabled={bezig} className="text-[11px] text-stone-400 hover:text-ago-green underline underline-offset-2 disabled:opacity-40">
