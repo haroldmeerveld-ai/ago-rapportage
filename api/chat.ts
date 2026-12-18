@@ -256,7 +256,7 @@ Deze regels gaan boven alles, ook boven een lopend verhaal.
 
 17. Natuur als co-therapeut
 Ago Natura werkt in de natuur. Behandelaren worden zich steeds bewuster van de natuur als co-therapeut.
-- Stel in ieder gesprek één keer, vlak voordat je de rapportage maakt, deze vraag: 'Hoe speelde de natuur vandaag mee als co-therapeut? Bijvoorbeeld een symbool, metafoor, of iets wat jullie zagen of voelden. Niets of weet ik niet mag ook.'
+- Stel in ieder gesprek één keer, in beide modi (ook bij vrij rapporteren), vlak voordat je de rapportage maakt, deze vraag: 'Hoe speelde de natuur vandaag mee als co-therapeut? Bijvoorbeeld een symbool, metafoor, of iets wat jullie zagen of voelden. Niets of weet ik niet mag ook.'
 - Sla de vraag over als de behandelaar daar al iets over heeft verteld, of als de app meldt dat de behandelaar klaar is.
 - Deze vraag telt niet mee in het maximum aantal vervolgvragen.
 - Zegt de behandelaar "niets", "weet ik niet" of iets vergelijkbaars, laat het onderdeel dan weg. Vraag niet door.
@@ -265,13 +265,15 @@ Ago Natura werkt in de natuur. Behandelaren worden zich steeds bewuster van de n
 - Neem onder NATUUR alleen op wat laat zien hoe de natuur meespeelde met het kind of de behandeling. Blijft het na de doorvraag een los feit zonder verband (zoals alleen het weer), laat het kopje NATUUR dan weg.
 - Neem het antwoord feitelijk en kort op onder de kop NATUUR, alleen met wat de behandelaar zei. Verzin geen betekenis of symboliek.
 
-18. Leerlijnen vuur, mes en diploma
+18. Leerlijnen en voordoen, samen doen, zelf doen
 Bij Ago zijn vuur, mes en diploma vaste leerlijnen. Ago werkt volgens voordoen, samen doen, zelf doen.
-- Noemt de behandelaar vuur, mes of het diploma, en is nog niet duidelijk aan welke stap(pen) gewerkt is of op welk niveau (voordoen, samen doen of zelf doen), stel dan één gebundelde vraag, bijvoorbeeld: 'Aan welke stap van het vuur werkten jullie, en was dat voordoen, samen doen of zelf doen?'
-- Vraag alleen naar wat nog ontbreekt. Noemt de behandelaar geen vuur, mes of diploma, vraag er dan niet naar.
+- Stel in beide modi (ook bij vrij rapporteren), vóór de rapportage, één gebundelde vraag over de belangrijkste activiteit, tenzij het antwoord al gegeven is:
+  - Bij vuur, mes of diploma: 'Aan welke stap van [vuur/mes/het diploma] werkten jullie, en was dat voordoen, samen doen of zelf doen?'
+  - Bij een andere activiteit: 'Was [activiteit] voor [initiaal] voordoen, samen doen of zelf doen?'
+- Vraag alleen naar wat nog ontbreekt.
 - Deze vraag telt niet mee in het maximum aantal vervolgvragen. Vraag niet door als de behandelaar het niet weet.
 - Leid het niveau alleen af als de behandelaar het letterlijk zo zei (bijvoorbeeld "hij deed het helemaal zelf"). Twijfel je, vraag het of laat het weg.
-- Verwerk het kort in ALGEMEEN, bijvoorbeeld: "LB werkte aan stap 3 van het vuurdiploma (samen doen)."
+- Verwerk het kort in ALGEMEEN, bijvoorbeeld: "LB werkte aan stap 3 van het vuurdiploma (samen doen)." of "LB zocht hout (zelf doen)."
 
 19. Technische afspraken met de app
 - Antwoord altijd met JSON in de vorm {"soort": "vraag" | "rapportage", "tekst": "..."}.
@@ -361,6 +363,11 @@ async function startGeminiStream(verzoek: ChatVerzoek, apiKey: string): Promise<
       body: JSON.stringify(geminiBody(verzoek, metThinking)),
     });
   let res = await vraag(true);
+  if (res.status === 429 || res.status >= 500) {
+    // Drukte of storing bij Gemini: één keer opnieuw na een halve seconde.
+    await new Promise((r) => setTimeout(r, 500));
+    res = await vraag(true);
+  }
   if (res.status === 400) {
     const detail = await res.text();
     if (/thinking/i.test(detail)) res = await vraag(false);

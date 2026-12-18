@@ -141,41 +141,50 @@ const App: React.FC = () => {
     }
   };
 
-  const vraagAssistent = async (nieuweBerichten: Bericht[], afronden = false) => {
+  // Eén poging: haalt het antwoord op en toont de tekst terwijl die binnenkomt.
+  const haalAntwoord = async (nieuweBerichten: Bericht[], afronden: boolean): Promise<ChatAntwoord> => {
+    const res = await fetch('/api/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ modus, berichten: nieuweBerichten, afronden }),
+    });
+    if (!res.ok || !res.body) throw new Error('mislukt');
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let ruw = '';
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      ruw += decoder.decode(value, { stream: true });
+      const deel = deelAntwoord(ruw);
+      if (deel) setLopend(deel);
+    }
+    return leesAntwoord(ruw);
+  };
+
+  const vraagAssistent = async (nieuweBerichten: Bericht[], afronden = false, teruggezet = '') => {
     if (!modus) return;
     setBezig(true);
     setFout(null);
     try {
-      const res = await fetch('/api/chat', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ modus, berichten: nieuweBerichten, afronden }),
-      });
-      if (!res.ok || !res.body) {
-        const data = await res.json().catch(() => ({}));
-        throw new Error(data.error || 'Er ging iets mis.');
-      }
-      // Lees het antwoord terwijl het binnenkomt en toon de tekst meteen.
-      const reader = res.body.getReader();
-      const decoder = new TextDecoder();
-      let ruw = '';
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        ruw += decoder.decode(value, { stream: true });
-        const deel = deelAntwoord(ruw);
-        if (deel) setLopend(deel);
-      }
       let antwoord: ChatAntwoord;
       try {
-        antwoord = leesAntwoord(ruw);
+        antwoord = await haalAntwoord(nieuweBerichten, afronden);
       } catch {
-        throw new Error('De assistent kon nu niet antwoorden. Probeer het opnieuw.');
+        // Eén keer stil opnieuw proberen (bijv. netwerkhapering of drukte bij het model).
+        setLopend(null);
+        antwoord = await haalAntwoord(nieuweBerichten, afronden);
       }
       setBerichten([...nieuweBerichten, { rol: 'assistent', soort: antwoord.soort, tekst: antwoord.tekst }]);
       setGekopieerd(false);
-    } catch (e: any) {
-      setFout(e.message || 'Er ging iets mis.');
+    } catch {
+      // Haal het verstuurde bericht terug uit de chat en zet het weer in het invoerveld,
+      // zodat opnieuw versturen geen dubbel bericht geeft.
+      if (teruggezet) {
+        setBerichten(nieuweBerichten.slice(0, -1));
+        zetTekst(teruggezet);
+      }
+      setFout('Het lukte even niet. Je tekst staat weer in het invoerveld, druk nog een keer op Verstuur.');
     } finally {
       setBezig(false);
       setLopend(null);
@@ -190,7 +199,7 @@ const App: React.FC = () => {
     const nieuw: Bericht[] = [...berichten, { rol: 'behandelaar', tekst }];
     setBerichten(nieuw);
     zetTekst('');
-    vraagAssistent(nieuw);
+    vraagAssistent(nieuw, false, tekst);
   };
 
   const rondAf = () => {
@@ -200,7 +209,7 @@ const App: React.FC = () => {
     const nieuw: Bericht[] = tekst ? [...berichten, { rol: 'behandelaar', tekst }] : berichten;
     setBerichten(nieuw);
     zetTekst('');
-    vraagAssistent(nieuw, true);
+    vraagAssistent(nieuw, true, tekst);
   };
 
   const opnieuw = () => {
