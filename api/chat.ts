@@ -322,8 +322,8 @@ function geminiBody(verzoek: ChatVerzoek, metThinking: boolean) {
     responseMimeType: 'application/json',
     responseSchema: RESPONSE_SCHEMA,
   };
-  // Gemini 3 denkt standaard lang na ("high"); dat is te traag. 'low' is snel en nog zorgvuldig genoeg voor de feitencontrole.
-  if (metThinking) generationConfig.thinkingConfig = { thinkingLevel: process.env.GEMINI_THINKING || 'low' };
+  // Gemini 3 denkt standaard lang na ("high"); dat is te traag. Snelheid gaat voor.
+  if (metThinking) generationConfig.thinkingConfig = { thinkingLevel: process.env.GEMINI_THINKING || 'minimal' };
   return {
     systemInstruction: { parts: [{ text: SYSTEEMPROMPT }] },
     contents: naarGeminiInhoud(verzoek),
@@ -389,45 +389,56 @@ function controleer(body: any): ChatVerzoek | null {
   return { modus: body.modus, berichten, afronden: !!body.afronden };
 }
 
-// Vercel-handler (Node-runtime). Ook gebruikt door de Vite-dev-server.
-// Streamt de ruwe JSON van het model als platte tekst, zodat de vraag direct verschijnt.
-export default async function handler(req: any, res: any) {
-  if (req.method !== 'POST') {
-    res.status(405).json({ error: 'Gebruik POST' });
-    return;
-  }
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) {
-    res.status(500).json({ error: 'GEMINI_API_KEY ontbreekt op de server.' });
-    return;
-  }
-  let body: any = req.body;
-  if (typeof body === 'string') {
-    try { body = JSON.parse(body || '{}'); } catch { body = null; }
-  }
-  const verzoek = controleer(body);
-  if (!verzoek) {
-    res.status(400).json({ error: 'Ongeldig verzoek.' });
-    return;
-  }
+// Edge-runtime: start snel (geen koude start van een Node-functie) en streamt gegarandeerd,
+// zodat de tekst direct binnenloopt in plaats van pas als alles klaar is.
+export const config = { runtime: 'edge' };
 
+const json = (data: unknown, status: number) =>
+  new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } });
+
+// Vercel-handler. Ook gebruikt door de Vite-dev-server.
+// Streamt de ruwe JSON van het model als platte tekst.
+export default async function handler(req: Request): Promise<Response> {
+  if (req.method !== 'POST') return json({ error: 'Gebruik POST' }, 405);
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) return json({ error: 'GEMINI_API_KEY ontbreekt op de server.' }, 500);
+
+  let body: any = null;
+  try { body = await req.json(); } catch { /* ongeldig */ }
+  const verzoek = controleer(body);
+  if (!verzoek) return json({ error: 'Ongeldig verzoek.' }, 400);
+
+  const start = Date.now();
   let gemini: Response;
   try {
     gemini = await startGeminiStream(verzoek, apiKey);
   } catch (e) {
     console.error(e);
-    res.status(502).json({ error: 'De assistent kon nu niet antwoorden. Probeer het opnieuw.' });
-    return;
+    return json({ error: 'De assistent kon nu niet antwoorden. Probeer het opnieuw.' }, 502);
   }
 
-  res.statusCode = 200;
-  res.setHeader('Content-Type', 'text/plain; charset=utf-8');
-  res.setHeader('Cache-Control', 'no-cache, no-transform');
-  res.setHeader('X-Accel-Buffering', 'no');
-  try {
-    for await (const stukje of tekstStukjes(gemini)) res.write(stukje);
-  } catch (e) {
-    console.error(e);
-  }
-  res.end();
+  const encoder = new TextEncoder();
+  const stroom = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      let eerste = 0;
+      try {
+        for await (const stukje of tekstStukjes(gemini)) {
+          if (!eerste) eerste = Date.now() - start;
+          controller.enqueue(encoder.encode(stukje));
+        }
+      } catch (e) {
+        console.error(e);
+      }
+      console.log(`chat: eerste tekst na ${eerste} ms, klaar na ${Date.now() - start} ms`);
+      controller.close();
+    },
+  });
+
+  return new Response(stroom, {
+    headers: {
+      'Content-Type': 'text/plain; charset=utf-8',
+      'Cache-Control': 'no-cache, no-transform',
+      'X-Accel-Buffering': 'no',
+    },
+  });
 }

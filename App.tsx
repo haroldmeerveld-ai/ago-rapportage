@@ -50,6 +50,13 @@ const App: React.FC = () => {
   const [gekopieerd, setGekopieerd] = useState(false);
   const [neemtOp, setNeemtOp] = useState(false);
   const [lopend, setLopend] = useState<ChatAntwoord | null>(null);
+  const [wachtLang, setWachtLang] = useState(false);
+
+  useEffect(() => {
+    if (!bezig) { setWachtLang(false); return; }
+    const t = setTimeout(() => setWachtLang(true), 2500);
+    return () => clearTimeout(t);
+  }, [bezig]);
 
   const herkenningRef = useRef<any>(null);
   const basisTekstRef = useRef('');
@@ -269,7 +276,7 @@ const App: React.FC = () => {
         )}
         {bezig && lopend && (lopend.soort === 'rapportage' ? (
           <div className="bg-[#fcfcfc] p-6 sm:p-8 rounded-[28px] border border-ago-green/30 shadow-inner">
-            <span className="block text-[10px] font-bold uppercase tracking-[0.2em] text-stone-400 mb-3">Rapportage wordt geschreven...</span>
+            <span className="block text-[10px] font-bold uppercase tracking-[0.2em] text-stone-400 mb-3 animate-pulse">Rapportage wordt geschreven, moment geduld...</span>
             <Rapport tekst={lopend.tekst} />
           </div>
         ) : (
@@ -279,7 +286,14 @@ const App: React.FC = () => {
         ))}
         {bezig && !lopend && (
           <div className="flex justify-start">
-            <div className="bg-stone-100 text-stone-400 rounded-3xl rounded-bl-md px-5 py-3 text-sm italic">Even denken...</div>
+            <div className="bg-stone-100 text-stone-500 rounded-3xl rounded-bl-md px-5 py-3 text-sm flex items-center gap-3">
+              <span className="flex gap-1">
+                <span className="w-1.5 h-1.5 rounded-full bg-ago-green animate-bounce" style={{ animationDelay: '0ms' }} />
+                <span className="w-1.5 h-1.5 rounded-full bg-ago-green animate-bounce" style={{ animationDelay: '150ms' }} />
+                <span className="w-1.5 h-1.5 rounded-full bg-ago-green animate-bounce" style={{ animationDelay: '300ms' }} />
+              </span>
+              {wachtLang ? 'Moment geduld, ik ben bezig. Als ik de rapportage schrijf, kan dit even duren.' : 'Moment geduld...'}
+            </div>
           </div>
         )}
         <div ref={eindeRef} />

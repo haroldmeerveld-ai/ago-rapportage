@@ -11,16 +11,23 @@ const lokaleApi = (): Plugin => ({
       let ruw = '';
       req.on('data', (chunk) => (ruw += chunk));
       req.on('end', async () => {
-        let body: unknown = {};
-        try { body = JSON.parse(ruw || '{}'); } catch { /* leeg laten */ }
-        const antwoord = Object.assign(res, {
-          status(code: number) { res.statusCode = code; return antwoord; },
-          json(data: unknown) {
-            res.setHeader('Content-Type', 'application/json');
-            res.end(JSON.stringify(data));
-          },
-        });
-        await chatHandler({ method: req.method, body }, antwoord);
+        const antwoord = await chatHandler(
+          new Request('http://localhost/api/chat', {
+            method: req.method,
+            headers: { 'Content-Type': 'application/json' },
+            body: req.method === 'POST' ? ruw : undefined,
+          })
+        );
+        res.statusCode = antwoord.status;
+        antwoord.headers.forEach((v, k) => res.setHeader(k, v));
+        if (!antwoord.body) return res.end();
+        const reader = antwoord.body.getReader();
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          res.write(value);
+        }
+        res.end();
       });
     });
   },
