@@ -304,6 +304,9 @@ const App: React.FC = () => {
           <button onClick={kopieer} disabled={bezig} className={`w-full py-4 rounded-2xl font-bold uppercase text-[11px] tracking-[0.2em] transition-all ${gekopieerd ? 'bg-emerald-50 text-emerald-600 border border-emerald-100' : 'bg-ago-green text-white hover:bg-ago-green-dark shadow-xl shadow-ago-green/20'}`}>
             {gekopieerd ? 'Gekopieerd, plak het in ZILLIS' : 'Kopieer rapportage voor ZILLIS'}
           </button>
+          <button onClick={opnieuw} disabled={bezig} className="w-full py-4 rounded-2xl font-bold uppercase text-[11px] tracking-[0.2em] border border-stone-200 bg-white text-stone-600 hover:border-ago-green hover:text-ago-green transition-all disabled:opacity-40">
+            Nieuwe rapportage
+          </button>
           <p className="text-[11px] text-stone-400 italic text-center">Klopt er iets niet of mis je iets? Typ of spreek je correctie hieronder in.</p>
         </div>
       )}
