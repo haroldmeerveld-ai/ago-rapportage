@@ -1,20 +1,28 @@
-<div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
-</div>
+# Ago Natura rapportagebot
 
-# Run and deploy your AI Studio app
+Een chatbot die behandelaren helpt een korte, feitelijke dagrapportage te maken die direct in ZILLIS geplakt kan worden.
 
-This contains everything you need to run your app locally.
+- **Vrij rapporteren**: de behandelaar vertelt zelf, de bot vraagt alleen door waar nodig.
+- **Begeleid rapporteren**: de bot stelt korte vragen, één tegelijk.
+- Typen of inspreken. Inspreken wordt opgenomen in de browser en op de server uitgeschreven door Gemini (`api/transcribe.ts`), ook op iPhone.
+- Na de rapportage kun je correcties geven; de bot past alleen aan wat je vraagt.
 
-View your app in AI Studio: https://ai.studio/apps/drive/1I3uCDhyK91hKEddxNz3YskzhNRujMDOc
+De instructies voor de bot staan bovenaan in `api/chat.ts` (`SYSTEEMPROMPT`). Pas ze daar aan.
 
-## Run Locally
+## Instellingen
 
-**Prerequisites:**  Node.js
+| Variabele | Verplicht | Uitleg |
+|---|---|---|
+| `GEMINI_API_KEY` | ja | Sleutel voor de Gemini API. Blijft op de server. |
+| `GEMINI_MODEL` | nee | Standaard `gemini-3-flash-preview`. |
+| `GEMINI_THINKING` | nee | Hoe lang het model nadenkt: `minimal` (standaard, snelst), `low`, `medium` of `high`. |
 
+Op Vercel zet je deze onder Project Settings → Environment Variables.
 
-1. Install dependencies:
-   `npm install`
-2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
-3. Run the app:
-   `npm run dev`
+## Lokaal draaien
+
+1. `npm install`
+2. Zet `GEMINI_API_KEY` in `.env.local`
+3. `npm run dev` en open http://localhost:3000
+
+Er wordt niets opgeslagen: alles staat alleen in het geheugen van de browser tot je op "Wissen & opnieuw" klikt of de pagina sluit.
